@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>P-Mail — Full Stack com Cadastro</title>
+  <style>
+    body{font-family:Arial,Helvetica,sans-serif;background:#0b1220;color:#eaf6fb;padding:18px}
+    .card{background:#0f1b2a;padding:12px;border-radius:10px;max-width:980px;margin:8px auto}
+    input,textarea,button{font-size:14px}
+    input,textarea{width:100%;padding:8px;margin:6px 0;border-radius:6px;border:1px solid #274151;background:transparent;color:inherit}
+    .row{display:flex;gap:8px}
+    .col{flex:1}
+    button{background:#4dd0e1;border:none;padding:8px 10px;border-radius:8px;color:#002b30;cursor:pointer}
+    .ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:#9fb3c8}
+    .meta{font-size:12px;color:#9fb3c8}
+    .msg{padding:10px;border-radius:8px;margin-bottom:8px;background:rgba(255,255,255,0.02)}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>P-Mail (Full Stack)</h2>
+    <p class="meta">Sistema de e-mail com cadastro de contas @pmail.com, envio real via backend (SMTP) e inbox persistente.</p>
+
+    <div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap">
+      <input id="emailLogin" type="text" placeholder="Seu e-mail (ex: joao@pmail.com)" style="width:240px">
+      <button id="btnLogin">Entrar</button>
+      <button id="btnLogout" class="ghost" style="display:none">Sair</button>
+      <button id="btnRegister" class="ghost">Cadastrar novo</button>
+    </div>
+
+    <div id="registerBox" style="display:none;margin-top:12px">
+      <input id="newUser" type="text" placeholder="Nome de usuário (sem @pmail.com)">
+      <button id="doRegister">Criar Conta</button>
+      <button id="cancelRegister" class="ghost">Cancelar</button>
+    </div>
+
+    <div style="display:flex;gap:12px;margin-top:12px">
+      <div style="width:260px">
+        <div class="meta">Usuários conhecidos</div>
+        <div id="usersList" style="margin-top:6px"></div>
+      </div>
+      <div style="flex:1">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <strong>Caixa de entrada</strong>
+          <div class="meta">Mensagens recebidas via backend</div>
+        </div>
+        <div id="inbox" style="margin-top:8px"></div>
+
+        <div style="margin-top:12px">
+          <button id="openCompose" class="ghost">Escrever</button>
+        </div>
+
+        <div id="compose" style="display:none;margin-top:10px">
+          <input id="to" type="text" placeholder="Para (ex: maria@pmail.com)">
+          <input id="subject" type="text" placeholder="Assunto">
+          <textarea id="body" rows="6" placeholder="Mensagem..."></textarea>
+          <div style="display:flex;gap:8px">
+            <button id="send">Enviar</button>
+            <button id="cancel" class="ghost">Cancelar</button>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE_URL = 'http://localhost:3000';
+
+    function qs(id){return document.getElementById(id)}
+    function show(el){el.style.display='block'}
+    function hide(el){el.style.display='none'}
+
+    const emailLogin = qs('emailLogin');
+    const btnLogin = qs('btnLogin');
+    const btnLogout = qs('btnLogout');
+    const btnRegister = qs('btnRegister');
+    const registerBox = qs('registerBox');
+    const newUser = qs('newUser');
+    const doRegister = qs('doRegister');
+    const cancelRegister = qs('cancelRegister');
+    const usersList = qs('usersList');
+    const inboxEl = qs('inbox');
+    const openCompose = qs('openCompose');
+    const compose = qs('compose');
+    const toInput = qs('to');
+    const subjectInput = qs('subject');
+    const bodyInput = qs('body');
+    const sendBtn = qs('send');
+    const cancelBtn = qs('cancel');
+
+    btnLogin.addEventListener('click', async ()=>{
+      const email = emailLogin.value.trim().toLowerCase();
+      if(!email.endsWith('@pmail.com')) return alert('Use contas @pmail.com');
+      localStorage.setItem('p_mail_session', email);
+      await refreshAll();
+      btnLogin.style.display='none'; emailLogin.style.display='none'; btnLogout.style.display='inline-block';
+    });
+    btnLogout.addEventListener('click', ()=>{ localStorage.removeItem('p_mail_session'); btnLogout.style.display='none'; btnLogin.style.display='inline-block'; emailLogin.style.display='inline-block'; inboxEl.innerHTML=''; usersList.innerHTML=''; });
+
+    btnRegister.addEventListener('click', ()=>{ show(registerBox); });
+    cancelRegister.addEventListener('click', ()=>{ hide(registerBox); });
+    doRegister.addEventListener('click', async ()=>{
+      const username = newUser.value.trim().toLowerCase();
+      if(!username) return alert('Digite um nome de usuário');
+      const email = username + '@pmail.com';
+      const res = await fetch(API_BASE_URL + '/register', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ email })
+      });
+      const data = await res.json();
+      if(res.ok){ alert('Conta criada: '+email); hide(registerBox); newUser.value=''; refreshAll(); }
+      else alert('Erro: ' + (data.error||res.statusText));
+    });
+
+    openCompose.addEventListener('click', ()=>{ show(compose); });
+    cancelBtn.addEventListener('click', ()=>{ hide(compose); });
+
+    sendBtn.addEventListener('click', async ()=>{
+      const from = localStorage.getItem('p_mail_session');
+      if(!from) return alert('Faça login antes de enviar');
+      const to = toInput.value.trim().toLowerCase();
+      if(!to.endsWith('@pmail.com')) return alert('Destinatário deve ser @pmail.com');
+      const subject = subjectInput.value.trim();
+      const body = bodyInput.value.trim();
+
+      const res = await fetch(API_BASE_URL + '/send', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ from, to, subject, body })
+      });
+      const data = await res.json();
+      if(res.ok){ alert('Mensagem enviada'); hide(compose); toInput.value=''; subjectInput.value=''; bodyInput.value=''; await refreshAll(); }
+      else alert('Erro ao enviar: ' + (data.error || res.statusText));
+    });
+
+    async function refreshAll(){
+      const session = localStorage.getItem('p_mail_session');
+      try{
+        const r1 = await fetch(API_BASE_URL + '/users');
+        const ujson = await r1.json();
+        usersList.innerHTML = ujson.users && ujson.users.length? ujson.users.map(u=>`<div style="padding:6px 0">${u}</div>`).join('') : '<div class="meta">Nenhum usuário</div>';
+      }catch(e){ usersList.innerHTML = '<div class="meta">Erro ao buscar usuários</div>' }
+
+      if(session){
+        try{
+          const r2 = await fetch(API_BASE_URL + '/inbox?email=' + encodeURIComponent(session));
+          const inboxJson = await r2.json();
+          const items = inboxJson.inbox || [];
+          if(items.length===0) inboxEl.innerHTML = '<div class="meta">Inbox vazio</div>';
+          else inboxEl.innerHTML = items.map(m=>`<div class="msg"><strong>${m.from}</strong> — ${m.subject||'(sem assunto)'}<br><span class="meta">${new Date(m.ts).toLocaleString()}</span><div>${m.body}</div></div>`).join('');
+        }catch(e){ inboxEl.innerHTML = '<div class="meta">Erro ao buscar inbox</div>' }
+      } else {
+        inboxEl.innerHTML = '<div class="meta">Faça login para ver inbox</div>';
+      }
+    }
+
+    refreshAll();
+  </script>
+
+  <!-- BACKEND: Adicione rota /register -->
+  <!--
+  app.post('/register', (req,res)=>{
+    const { email } = req.body;
+    if(!email || !email.endsWith('@pmail.com')) return res.status(400).json({ error:'Somente @pmail.com permitido' });
+    const d = readData();
+    if(d[email]) return res.status(400).json({ error:'Já existe' });
+    d[email] = { email, inbox: [], sent: [] };
+    writeData(d);
+    res.json({ ok:true });
+  });
+  -->
+</body>
+</html>
